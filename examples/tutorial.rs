@@ -99,7 +99,7 @@ fn lesson_3_transport_plans() {
     let cost = CostMatrix::from_euclidean(&mu.support, &nu.support);
 
     // Compute the exact optimal transport plan (monotone coupling for 1D)
-    let (total_cost, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+    let (total_cost, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
 
     println!("Source measure μ: support = {:?}", mu.support);
     println!("Target measure ν: support = {:?}", nu.support);
@@ -167,7 +167,7 @@ fn lesson_5_sinkhorn_algorithm() {
 
     // Low regularization: closer to exact OT
     let mut sinkhorn = SinkhornAlgorithm::new(0.01, 500, 1e-8);
-    let (plan, reg_distance) = sinkhorn.compute(&cost, &mu, &nu);
+    let (plan, reg_distance) = sinkhorn.compute(&cost, &mu, &nu).unwrap();
 
     println!("Sinkhorn with ε = 0.01 (low regularization):");
     println!("  Regularized distance W̃_ε = {:.6}", reg_distance);
@@ -185,7 +185,7 @@ fn lesson_5_sinkhorn_algorithm() {
 
     // High regularization: more entropic, "softer" plan
     let mut sinkhorn_soft = SinkhornAlgorithm::new(1.0, 500, 1e-8);
-    let (plan_soft, reg_distance_soft) = sinkhorn_soft.compute(&cost, &mu, &nu);
+    let (plan_soft, reg_distance_soft) = sinkhorn_soft.compute(&cost, &mu, &nu).unwrap();
 
     println!("\nSinkhorn with ε = 1.0 (high regularization):");
     println!("  Regularized distance W̃_ε = {:.6}", reg_distance_soft);
@@ -211,11 +211,11 @@ fn lesson_6_monge_and_brenier() {
     println!("═══════════════════════════════════════════\n");
 
     let mu = DiscreteMeasure::new(vec![0.0, 1.0, 2.0], vec![0.4, 0.3, 0.3]);
-    let nu = DiscreteMeasure::new(vec![0.5, 1.5, 2.5], vec![0.3, 0.4, 0.3]);
+    let nu = DiscreteMeasure::new(vec![0.5, 1.5, 2.5], vec![0.4, 0.3, 0.3]);
     let cost = CostMatrix::from_euclidean_squared(&mu.support, &nu.support);
 
     // Compute the Brenier map (monotone rearrangement for 1D)
-    let monge = BrenierMap::compute(&mu, &nu);
+    let monge = BrenierMap::compute(&mu, &nu).unwrap();
     println!(
         "Source μ: support = {:?}, weights = {:?}",
         mu.support, mu.weights
@@ -233,16 +233,19 @@ fn lesson_6_monge_and_brenier() {
         );
     }
 
-    println!("  Is monotone? {}", BrenierMap::is_monotone(&mu, &monge));
-    println!("  Transport cost = {:.6}", monge.transport_cost(&cost));
+    println!(
+        "  Is monotone? {}",
+        BrenierMap::is_monotone(&mu, &nu, &monge)
+    );
+    println!("  Transport cost = {:.6}", monge.transport_cost(&mu, &cost));
 
     // Convert to a transport plan
-    let plan = monge.to_transport_plan(&mu);
+    let plan = monge.to_transport_plan(&mu, &nu).unwrap();
     println!("\nMonge map as transport plan:");
     println!("  {}", plan.plan);
 
     // Verify pushforward
-    let tolerance = 0.1;
+    let tolerance = 1e-9;
     println!(
         "  Is valid Monge map? {}",
         monge.is_monge_map(&mu, &nu, tolerance)
@@ -270,8 +273,8 @@ fn lesson_7_wasserstein_barycenters() {
         &[mu1.clone(), mu2.clone(), mu3.clone()],
         &[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0],
         10,
-        100,
-    );
+    )
+    .unwrap();
 
     println!("Three measures:");
     println!("  μ₁ = uniform on {{0, 1}}");
@@ -298,8 +301,8 @@ fn lesson_7_wasserstein_barycenters() {
         ],
         &[0.2, 0.8],
         10,
-        100,
-    );
+    )
+    .unwrap();
     println!("\nWeighted barycenter (0.2·μ₁ + 0.8·μ₂):");
     println!("  support = {:?}", weighted_bary.support);
     println!(
@@ -385,8 +388,8 @@ fn lesson_8_agents_and_jko() {
         &|m| m.variance(), // functional: variance
         0.5,               // time step τ
         5,                 // steps
-        20,                // grid size for search
-    );
+    )
+    .unwrap();
 
     for (step, m) in trajectory.iter().enumerate() {
         println!(
@@ -422,7 +425,7 @@ fn lesson_8_agents_and_jko() {
             capability: 1.0,
         },
     ]);
-    let interp = d1.barycenter_with(&d2, 0.5);
+    let interp = d1.barycenter_with(&d2, 0.5).unwrap();
     println!("\nBarycenter interpolation (α = 0.5):");
     for a in &interp.agents {
         println!("  {} at {:.2}", a.id, a.position);

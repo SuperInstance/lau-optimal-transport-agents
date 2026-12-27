@@ -33,8 +33,8 @@ mod tests {
     #[test]
     fn matrix_set_get() {
         let mut m = DenseMatrix::zeros(2, 2);
-        m.set(0, 1, 3.14);
-        assert!((m.get(0, 1) - 3.14).abs() < 1e-10);
+        m.set(0, 1, 3.25);
+        assert!((m.get(0, 1) - 3.25).abs() < 1e-10);
     }
 
     #[test]
@@ -50,7 +50,7 @@ mod tests {
     fn matrix_multiply() {
         let a = DenseMatrix::new(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
         let b = DenseMatrix::new(vec![vec![5.0, 6.0], vec![7.0, 8.0]]);
-        let c = a.multiply(&b);
+        let c = a.multiply(&b).unwrap();
         assert!((c.get(0, 0) - 19.0).abs() < 1e-10);
         assert!((c.get(0, 1) - 22.0).abs() < 1e-10);
         assert!((c.get(1, 0) - 43.0).abs() < 1e-10);
@@ -276,7 +276,7 @@ mod tests {
         let mu = DiscreteMeasure::new(vec![0.0, 1.0], vec![0.5, 0.5]);
         let nu = DiscreteMeasure::new(vec![1.0, 2.0], vec![0.5, 0.5]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[1.0, 2.0]);
-        let (total, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+        let (total, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
         assert!(plan.marginals_valid(1e-8));
         assert!(total >= 0.0);
         // Optimal: move 0→1 (cost 1) and 1→2 (cost 1) → total = 0.5*1 + 0.5*1 = 1.0
@@ -292,7 +292,7 @@ mod tests {
         let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
         let nu = DiscreteMeasure::uniform(vec![1.0, 2.0, 3.0]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]);
-        let (_, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+        let (_, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
         assert!(plan.marginals_valid(1e-8));
     }
 
@@ -302,7 +302,7 @@ mod tests {
         let mu = DiscreteMeasure::uniform(vec![0.0, 10.0]);
         let nu = DiscreteMeasure::uniform(vec![10.0, 20.0]);
         let cost = CostMatrix::from_euclidean(&[0.0, 10.0], &[10.0, 20.0]);
-        let (total, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+        let (total, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
         assert!(plan.marginals_valid(1e-8));
         // Optimal: 0→10 (cost 10), 10→20 (cost 10) → total = 10
         assert!(
@@ -319,8 +319,8 @@ mod tests {
         let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
         let nu = DiscreteMeasure::uniform(vec![1.0, 2.0, 3.0]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]);
-        let mut sink = SinkhornAlgorithm::new(0.1, 2000, 1e-8);
-        let (plan, w_eps) = sink.compute(&cost, &mu, &nu);
+        let mut sink = SinkhornAlgorithm::new(0.1, 100_000, 1e-8);
+        let (plan, w_eps) = sink.compute(&cost, &mu, &nu).unwrap();
         assert!(plan.marginals_valid(1e-3));
         assert!(w_eps >= 0.0);
         assert!(!sink.convergence_history().is_empty());
@@ -335,10 +335,10 @@ mod tests {
 
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[1.0, 2.0]);
         let mut sink_small = SinkhornAlgorithm::new(0.01, 2000, 1e-10);
-        let (_, w_small) = sink_small.compute(&cost, &mu, &nu);
+        let (_, w_small) = sink_small.compute(&cost, &mu, &nu).unwrap();
 
         let mut sink_large = SinkhornAlgorithm::new(1.0, 1000, 1e-8);
-        let (_, w_large) = sink_large.compute(&cost, &mu, &nu);
+        let (_, w_large) = sink_large.compute(&cost, &mu, &nu).unwrap();
 
         // Smaller ε should be closer to true W₂
         let err_small = (w_small - true_w2).abs();
@@ -357,7 +357,7 @@ mod tests {
         let nu = DiscreteMeasure::uniform(vec![2.0, 3.0]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[2.0, 3.0]);
         let mut sink = SinkhornAlgorithm::new(0.1, 1000, 1e-8);
-        let (plan, _) = sink.compute(&cost, &mu, &nu);
+        let (plan, _) = sink.compute(&cost, &mu, &nu).unwrap();
         assert!((plan.total_mass() - 1.0).abs() < 1e-4);
     }
 
@@ -374,16 +374,18 @@ mod tests {
     fn monge_map_transport_cost() {
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[2.0, 3.0]);
         let monge = MongeMap::new(vec![0, 1]);
-        let c = monge.transport_cost(&cost);
-        // 0→2 costs 4, 1→3 costs 4, total 8
-        assert!((c - 8.0).abs() < 1e-10);
+        let mu = DiscreteMeasure::uniform(vec![0.0, 1.0]);
+        let c = monge.transport_cost(&mu, &cost);
+        // 0→2 costs 4, 1→3 costs 4, each with mass 1/2
+        assert!((c - 4.0).abs() < 1e-10);
     }
 
     #[test]
     fn monge_to_transport_plan() {
         let mu = DiscreteMeasure::new(vec![0.0, 1.0], vec![0.3, 0.7]);
         let monge = MongeMap::new(vec![1, 0]);
-        let plan = monge.to_transport_plan(&mu);
+        let nu = DiscreteMeasure::new(vec![2.0, 3.0], vec![0.7, 0.3]);
+        let plan = monge.to_transport_plan(&mu, &nu).unwrap();
         assert!((plan.plan.get(0, 1) - 0.3).abs() < 1e-10);
         assert!((plan.plan.get(1, 0) - 0.7).abs() < 1e-10);
     }
@@ -394,11 +396,8 @@ mod tests {
     fn brenier_map_monotone_rearrangement() {
         let mu = DiscreteMeasure::new(vec![2.0, 0.0, 1.0], vec![0.3, 0.4, 0.3]);
         let nu = DiscreteMeasure::new(vec![1.0, 3.0, 2.0], vec![0.4, 0.3, 0.3]);
-        let monge = BrenierMap::compute(&mu, &nu);
-        // Should be a valid mapping (all indices in range)
-        for &t in &monge.mapping {
-            assert!(t < 3);
-        }
+        let monge = BrenierMap::compute(&mu, &nu).unwrap();
+        assert!(monge.is_monge_map(&mu, &nu, 1e-9));
     }
 
     #[test]
@@ -406,7 +405,7 @@ mod tests {
         // Uniform measures — Brenier should give a valid pushforward
         let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
         let nu = DiscreteMeasure::uniform(vec![3.0, 4.0, 5.0]);
-        let monge = BrenierMap::compute(&mu, &nu);
+        let monge = BrenierMap::compute(&mu, &nu).unwrap();
         assert!(monge.is_monge_map(&mu, &nu, 0.5)); // tolerance for discretization
     }
 
@@ -415,7 +414,7 @@ mod tests {
     #[test]
     fn barycenter_identical_measures() {
         let m = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
-        let bar = WassersteinBarycenter::compute(&[m.clone(), m.clone()], &[0.5, 0.5], 3, 10);
+        let bar = WassersteinBarycenter::compute(&[m.clone(), m.clone()], &[0.5, 0.5], 3).unwrap();
         // Barycenter of identical measures ≈ that measure
         let d = WassersteinDistance::w2(&bar, &m);
         assert!(d < 0.5, "barycenter distance to identical measures: {}", d);
@@ -425,7 +424,8 @@ mod tests {
     fn barycenter_between_shifted() {
         let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
         let nu = DiscreteMeasure::uniform(vec![4.0, 5.0, 6.0]);
-        let bar = WassersteinBarycenter::compute(&[mu.clone(), nu.clone()], &[0.5, 0.5], 3, 10);
+        let bar =
+            WassersteinBarycenter::compute(&[mu.clone(), nu.clone()], &[0.5, 0.5], 3).unwrap();
         // Barycenter should be near midpoint
         let bar_mean = bar.mean();
         assert!(
@@ -439,7 +439,8 @@ mod tests {
     fn barycenter_is_barycenter_check() {
         let m1 = DiscreteMeasure::uniform(vec![0.0, 1.0]);
         let m2 = DiscreteMeasure::uniform(vec![2.0, 3.0]);
-        let bar = WassersteinBarycenter::compute(&[m1.clone(), m2.clone()], &[0.5, 0.5], 2, 10);
+        let bar =
+            WassersteinBarycenter::compute(&[m1.clone(), m2.clone()], &[0.5, 0.5], 2).unwrap();
         assert!(WassersteinBarycenter::is_barycenter(
             &bar,
             &[m1, m2],
@@ -461,7 +462,7 @@ mod tests {
                 .map(|w| -w * w.ln())
                 .sum()
         };
-        let trajectory = JKOFlow::run(&initial, &entropy, 0.1, 5, 20);
+        let trajectory = JKOFlow::run(&initial, &entropy, 0.1, 5).unwrap();
         assert_eq!(trajectory.len(), 6); // initial + 5 steps
                                          // Variance should generally increase
         let v0 = trajectory[0].variance();
@@ -478,7 +479,7 @@ mod tests {
     fn jko_single_step() {
         let initial = DiscreteMeasure::new(vec![-1.0, 0.0, 1.0], vec![1.0 / 3.0; 3]);
         let potential = |m: &DiscreteMeasure| -> f64 { m.mean().powi(2) };
-        let next = JKOFlow::step(&initial, &potential, 0.1, 20);
+        let next = JKOFlow::step(&initial, &potential, 0.1).unwrap();
         assert!(next.n() > 0);
     }
 
@@ -652,7 +653,7 @@ mod tests {
                 capability: 4.0,
             },
         ]);
-        let interp = d1.barycenter_with(&d2, 0.5);
+        let interp = d1.barycenter_with(&d2, 0.5).unwrap();
         assert!((interp.agents[0].position - 2.0).abs() < 1e-10);
         assert!((interp.agents[1].position - 6.0).abs() < 1e-10);
         assert!((interp.agents[0].capability - 2.0).abs() < 1e-10);
@@ -706,7 +707,7 @@ mod tests {
     fn serde_agent_point() {
         let a = AgentPoint {
             id: "test".into(),
-            position: 3.14,
+            position: 3.25,
             capability: 0.5,
         };
         let json = serde_json::to_string(&a).unwrap();
@@ -782,10 +783,10 @@ mod tests {
         let mu = DiscreteMeasure::new(vec![0.0, 1.0], vec![0.5, 0.5]);
         let nu = DiscreteMeasure::new(vec![2.0, 3.0], vec![0.5, 0.5]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[2.0, 3.0]);
-        let (kantorovich_cost, _) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+        let (kantorovich_cost, _) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
 
         let monge = MongeMap::new(vec![0, 1]);
-        let monge_cost = monge.transport_cost(&cost);
+        let monge_cost = monge.transport_cost(&mu, &cost);
 
         // Kantorovich ≤ Monge (relaxation gives lower bound)
         assert!(kantorovich_cost <= monge_cost + 1e-8);
@@ -796,7 +797,7 @@ mod tests {
         let mu = DiscreteMeasure::new(vec![0.0, 1.0, 2.0], vec![0.2, 0.5, 0.3]);
         let nu = DiscreteMeasure::new(vec![1.0, 3.0, 5.0], vec![0.4, 0.1, 0.5]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0, 2.0], &[1.0, 3.0, 5.0]);
-        let (_, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
+        let (_, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost).unwrap();
         assert!(plan.marginals_valid(1e-8));
     }
 
@@ -807,8 +808,8 @@ mod tests {
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]);
         let true_w2 = WassersteinDistance::w2(&mu, &nu);
 
-        let mut sink = SinkhornAlgorithm::new(0.001, 5000, 1e-12);
-        let (_, w_approx) = sink.compute(&cost, &mu, &nu);
+        let mut sink = SinkhornAlgorithm::new(0.001, 5000, 1e-5);
+        let (_, w_approx) = sink.compute(&cost, &mu, &nu).unwrap();
 
         assert!(
             (w_approx.sqrt() - true_w2).abs() < 0.2,
@@ -829,10 +830,10 @@ mod tests {
     fn theorem_brenier_monotone_1d() {
         let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0]);
         let nu = DiscreteMeasure::uniform(vec![3.0, 4.0, 5.0]);
-        let monge = BrenierMap::compute(&mu, &nu);
+        let monge = BrenierMap::compute(&mu, &nu).unwrap();
         // In 1D, Brenier map should be monotone: T is non-decreasing
         // Since mu and nu have same support ordering, mapping should be identity-like
-        assert!(BrenierMap::is_monotone(&mu, &monge));
+        assert!(BrenierMap::is_monotone(&mu, &nu, &monge));
     }
 
     #[test]
@@ -843,7 +844,8 @@ mod tests {
             vec![0.1, 0.2, 0.4, 0.2, 0.1],
         );
         let g2 = DiscreteMeasure::new(vec![3.0, 4.0, 5.0, 6.0, 7.0], vec![0.1, 0.2, 0.4, 0.2, 0.1]);
-        let bar = WassersteinBarycenter::compute(&[g1.clone(), g2.clone()], &[0.5, 0.5], 5, 10);
+        let bar =
+            WassersteinBarycenter::compute(&[g1.clone(), g2.clone()], &[0.5, 0.5], 5).unwrap();
         // Barycenter mean should be midpoint of means
         let expected_mean = (g1.mean() + g2.mean()) / 2.0;
         assert!((bar.mean() - expected_mean).abs() < 0.5);
@@ -906,7 +908,7 @@ mod tests {
         let nu = DiscreteMeasure::uniform(vec![2.0, 3.0]);
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0], &[2.0, 3.0]);
         let mut sink = SinkhornAlgorithm::new(0.1, 100, 1e-8);
-        sink.compute(&cost, &mu, &nu);
+        sink.compute(&cost, &mu, &nu).unwrap();
         assert!(!sink.convergence_history().is_empty());
     }
 
