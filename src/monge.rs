@@ -50,7 +50,11 @@ impl MongeMap {
         for i in 0..n {
             plan.set(i, self.mapping[i], mu.weights[i]);
         }
-        TransportPlan::new(mu.clone(), DiscreteMeasure::new(vec![0.0; m], vec![0.0; m]), plan)
+        TransportPlan::new(
+            mu.clone(),
+            DiscreteMeasure::new(vec![0.0; m], vec![0.0; m]),
+            plan,
+        )
     }
 }
 

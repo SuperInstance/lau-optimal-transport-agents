@@ -72,18 +72,32 @@ impl AgentDistribution {
 
         // Simple linear interpolation of positions
         for i in 0..n {
-            let pos = (1.0 - alpha) * self.agents[i].position + alpha * other.agents.get(i).map(|a| a.position).unwrap_or(self.agents[i].position);
+            let pos = (1.0 - alpha) * self.agents[i].position
+                + alpha
+                    * other
+                        .agents
+                        .get(i)
+                        .map(|a| a.position)
+                        .unwrap_or(self.agents[i].position);
             new_support.push(pos);
             new_agents.push(AgentPoint {
                 id: format!("interp_{}", i),
                 position: pos,
                 capability: (1.0 - alpha) * self.agents[i].capability
-                    + alpha * other.agents.get(i).map(|a| a.capability).unwrap_or(self.agents[i].capability),
+                    + alpha
+                        * other
+                            .agents
+                            .get(i)
+                            .map(|a| a.capability)
+                            .unwrap_or(self.agents[i].capability),
             });
         }
 
         let weights = vec![1.0 / n as f64; n];
         let measure = DiscreteMeasure::new(new_support, weights);
-        AgentDistribution { agents: new_agents, measure }
+        AgentDistribution {
+            agents: new_agents,
+            measure,
+        }
     }
 }

@@ -29,7 +29,11 @@ impl JKOFlow {
             let spread = std * (0.5 + 1.5 * k as f64 / grid_size as f64);
 
             let trial = DiscreteMeasure::new(
-                current.support.iter().map(|x| shift + (*x - mean) * (spread / std)).collect(),
+                current
+                    .support
+                    .iter()
+                    .map(|x| shift + (*x - mean) * (spread / std))
+                    .collect(),
                 current.weights.clone(),
             );
 

@@ -280,7 +280,11 @@ mod tests {
         assert!(plan.marginals_valid(1e-8));
         assert!(total >= 0.0);
         // Optimal: move 0→1 (cost 1) and 1→2 (cost 1) → total = 0.5*1 + 0.5*1 = 1.0
-        assert!((total - 1.0).abs() < 0.1, "earth mover total was {}, expected ~1.0", total);
+        assert!(
+            (total - 1.0).abs() < 0.1,
+            "earth mover total was {}, expected ~1.0",
+            total
+        );
     }
 
     #[test]
@@ -301,7 +305,11 @@ mod tests {
         let (total, plan) = WassersteinDistance::earth_movers(&mu, &nu, &cost);
         assert!(plan.marginals_valid(1e-8));
         // Optimal: 0→10 (cost 10), 10→20 (cost 10) → total = 10
-        assert!((total - 10.0).abs() < 0.5, "total was {}, expected ~10", total);
+        assert!(
+            (total - 10.0).abs() < 0.5,
+            "total was {}, expected ~10",
+            total
+        );
     }
 
     // ─── Sinkhorn tests ───
@@ -335,7 +343,12 @@ mod tests {
         // Smaller ε should be closer to true W₂
         let err_small = (w_small - true_w2).abs();
         let err_large = (w_large - true_w2).abs();
-        assert!(err_small <= err_large + 0.1, "smaller eps should be closer: err_small={}, err_large={}", err_small, err_large);
+        assert!(
+            err_small <= err_large + 0.1,
+            "smaller eps should be closer: err_small={}, err_large={}",
+            err_small,
+            err_large
+        );
     }
 
     #[test]
@@ -415,7 +428,11 @@ mod tests {
         let bar = WassersteinBarycenter::compute(&[mu.clone(), nu.clone()], &[0.5, 0.5], 3, 10);
         // Barycenter should be near midpoint
         let bar_mean = bar.mean();
-        assert!((bar_mean - 3.0).abs() < 0.5, "barycenter mean was {}, expected ~3.0", bar_mean);
+        assert!(
+            (bar_mean - 3.0).abs() < 0.5,
+            "barycenter mean was {}, expected ~3.0",
+            bar_mean
+        );
     }
 
     #[test]
@@ -423,7 +440,12 @@ mod tests {
         let m1 = DiscreteMeasure::uniform(vec![0.0, 1.0]);
         let m2 = DiscreteMeasure::uniform(vec![2.0, 3.0]);
         let bar = WassersteinBarycenter::compute(&[m1.clone(), m2.clone()], &[0.5, 0.5], 2, 10);
-        assert!(WassersteinBarycenter::is_barycenter(&bar, &[m1, m2], &[0.5, 0.5], 0.5));
+        assert!(WassersteinBarycenter::is_barycenter(
+            &bar,
+            &[m1, m2],
+            &[0.5, 0.5],
+            0.5
+        ));
     }
 
     // ─── JKOFlow tests ───
@@ -433,14 +455,23 @@ mod tests {
         // JKO flow of entropy should spread the distribution
         let initial = DiscreteMeasure::new(vec![-0.5, 0.0, 0.5], vec![1.0 / 3.0; 3]);
         let entropy = |m: &DiscreteMeasure| -> f64 {
-            m.weights.iter().filter(|w| **w > 0.0).map(|w| -w * w.ln()).sum()
+            m.weights
+                .iter()
+                .filter(|w| **w > 0.0)
+                .map(|w| -w * w.ln())
+                .sum()
         };
         let trajectory = JKOFlow::run(&initial, &entropy, 0.1, 5, 20);
         assert_eq!(trajectory.len(), 6); // initial + 5 steps
-        // Variance should generally increase
+                                         // Variance should generally increase
         let v0 = trajectory[0].variance();
         let v_last = trajectory.last().unwrap().variance();
-        assert!(v_last >= v0 * 0.8, "variance should not shrink: v0={}, v_last={}", v0, v_last);
+        assert!(
+            v_last >= v0 * 0.8,
+            "variance should not shrink: v0={}, v_last={}",
+            v0,
+            v_last
+        );
     }
 
     #[test]
@@ -456,8 +487,16 @@ mod tests {
     #[test]
     fn agent_distribution_basic() {
         let agents = vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 1.0, capability: 2.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 1.0,
+                capability: 2.0,
+            },
         ];
         let dist = AgentDistribution::new(agents);
         assert!(dist.measure.is_probability());
@@ -467,8 +506,16 @@ mod tests {
     #[test]
     fn agent_shift() {
         let agents = vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 2.0, capability: 1.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 2.0,
+                capability: 1.0,
+            },
         ];
         let mut dist = AgentDistribution::new(agents);
         dist.shift(1.0, 3.0);
@@ -479,8 +526,16 @@ mod tests {
     #[test]
     fn agent_spread() {
         let agents = vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 2.0, capability: 1.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 2.0,
+                capability: 1.0,
+            },
         ];
         let mut dist = AgentDistribution::new(agents);
         let v0 = dist.measure.variance();
@@ -492,8 +547,16 @@ mod tests {
     #[test]
     fn agent_concentrate() {
         let agents = vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 2.0, capability: 1.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 2.0,
+                capability: 1.0,
+            },
         ];
         let mut dist = AgentDistribution::new(agents);
         let v0 = dist.measure.variance();
@@ -505,12 +568,28 @@ mod tests {
     #[test]
     fn agent_w_distance() {
         let d1 = AgentDistribution::new(vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 1.0, capability: 1.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 1.0,
+                capability: 1.0,
+            },
         ]);
         let d2 = AgentDistribution::new(vec![
-            AgentPoint { id: "c".into(), position: 1.0, capability: 1.0 },
-            AgentPoint { id: "d".into(), position: 2.0, capability: 1.0 },
+            AgentPoint {
+                id: "c".into(),
+                position: 1.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "d".into(),
+                position: 2.0,
+                capability: 1.0,
+            },
         ]);
         let d = d1.w_distance(&d2);
         assert!(d > 0.0);
@@ -519,12 +598,28 @@ mod tests {
     #[test]
     fn agent_w_distance_symmetric() {
         let d1 = AgentDistribution::new(vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 2.0, capability: 1.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 2.0,
+                capability: 1.0,
+            },
         ]);
         let d2 = AgentDistribution::new(vec![
-            AgentPoint { id: "c".into(), position: 3.0, capability: 1.0 },
-            AgentPoint { id: "d".into(), position: 5.0, capability: 1.0 },
+            AgentPoint {
+                id: "c".into(),
+                position: 3.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "d".into(),
+                position: 5.0,
+                capability: 1.0,
+            },
         ]);
         let d12 = d1.w_distance(&d2);
         let d21 = d2.w_distance(&d1);
@@ -534,12 +629,28 @@ mod tests {
     #[test]
     fn agent_barycenter_with() {
         let d1 = AgentDistribution::new(vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 4.0, capability: 2.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 4.0,
+                capability: 2.0,
+            },
         ]);
         let d2 = AgentDistribution::new(vec![
-            AgentPoint { id: "c".into(), position: 4.0, capability: 3.0 },
-            AgentPoint { id: "d".into(), position: 8.0, capability: 4.0 },
+            AgentPoint {
+                id: "c".into(),
+                position: 4.0,
+                capability: 3.0,
+            },
+            AgentPoint {
+                id: "d".into(),
+                position: 8.0,
+                capability: 4.0,
+            },
         ]);
         let interp = d1.barycenter_with(&d2, 0.5);
         assert!((interp.agents[0].position - 2.0).abs() < 1e-10);
@@ -593,7 +704,11 @@ mod tests {
 
     #[test]
     fn serde_agent_point() {
-        let a = AgentPoint { id: "test".into(), position: 3.14, capability: 0.5 };
+        let a = AgentPoint {
+            id: "test".into(),
+            position: 3.14,
+            capability: 0.5,
+        };
         let json = serde_json::to_string(&a).unwrap();
         let a2: AgentPoint = serde_json::from_str(&json).unwrap();
         assert_eq!(a, a2);
@@ -601,9 +716,11 @@ mod tests {
 
     #[test]
     fn serde_agent_distribution() {
-        let d = AgentDistribution::new(vec![
-            AgentPoint { id: "x".into(), position: 1.0, capability: 2.0 },
-        ]);
+        let d = AgentDistribution::new(vec![AgentPoint {
+            id: "x".into(),
+            position: 1.0,
+            capability: 2.0,
+        }]);
         let json = serde_json::to_string(&d).unwrap();
         let d2: AgentDistribution = serde_json::from_str(&json).unwrap();
         assert_eq!(d.agents, d2.agents);
@@ -634,7 +751,9 @@ mod tests {
         // Non-negative
         assert!(WassersteinDistance::w1(&mu, &nu) >= 0.0);
         // Symmetric
-        assert!((WassersteinDistance::w1(&mu, &nu) - WassersteinDistance::w1(&nu, &mu)).abs() < 1e-10);
+        assert!(
+            (WassersteinDistance::w1(&mu, &nu) - WassersteinDistance::w1(&nu, &mu)).abs() < 1e-10
+        );
         // Triangle inequality
         let d12 = WassersteinDistance::w1(&mu, &nu);
         let d23 = WassersteinDistance::w1(&nu, &sigma);
@@ -648,7 +767,11 @@ mod tests {
     fn theorem_wp_mu_mu_zero() {
         for p in [1.0, 2.0, 3.0, 5.0] {
             let mu = DiscreteMeasure::uniform(vec![0.0, 1.0, 2.0, 3.0]);
-            assert!((WassersteinDistance::wp(&mu, &mu, p)).abs() < 1e-10, "p={}", p);
+            assert!(
+                (WassersteinDistance::wp(&mu, &mu, p)).abs() < 1e-10,
+                "p={}",
+                p
+            );
         }
     }
 
@@ -687,7 +810,12 @@ mod tests {
         let mut sink = SinkhornAlgorithm::new(0.001, 5000, 1e-12);
         let (_, w_approx) = sink.compute(&cost, &mu, &nu);
 
-        assert!((w_approx.sqrt() - true_w2).abs() < 0.2, "sinkhorn was {}, true was {}", w_approx.sqrt(), true_w2);
+        assert!(
+            (w_approx.sqrt() - true_w2).abs() < 0.2,
+            "sinkhorn was {}, true was {}",
+            w_approx.sqrt(),
+            true_w2
+        );
     }
 
     #[test]
@@ -714,10 +842,7 @@ mod tests {
             vec![-2.0, -1.0, 0.0, 1.0, 2.0],
             vec![0.1, 0.2, 0.4, 0.2, 0.1],
         );
-        let g2 = DiscreteMeasure::new(
-            vec![3.0, 4.0, 5.0, 6.0, 7.0],
-            vec![0.1, 0.2, 0.4, 0.2, 0.1],
-        );
+        let g2 = DiscreteMeasure::new(vec![3.0, 4.0, 5.0, 6.0, 7.0], vec![0.1, 0.2, 0.4, 0.2, 0.1]);
         let bar = WassersteinBarycenter::compute(&[g1.clone(), g2.clone()], &[0.5, 0.5], 5, 10);
         // Barycenter mean should be midpoint of means
         let expected_mean = (g1.mean() + g2.mean()) / 2.0;
@@ -748,8 +873,16 @@ mod tests {
     #[test]
     fn agent_w_distance_same_is_zero() {
         let d = AgentDistribution::new(vec![
-            AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-            AgentPoint { id: "b".into(), position: 1.0, capability: 2.0 },
+            AgentPoint {
+                id: "a".into(),
+                position: 0.0,
+                capability: 1.0,
+            },
+            AgentPoint {
+                id: "b".into(),
+                position: 1.0,
+                capability: 2.0,
+            },
         ]);
         assert!((d.w_distance(&d)).abs() < 1e-10);
     }

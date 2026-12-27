@@ -7,9 +7,8 @@
 //! Run with: `cargo run --example tutorial`
 
 use lau_optimal_transport_agents::{
-    AgentDistribution, AgentPoint, BrenierMap, CostMatrix, DiscreteMeasure,
-    JKOFlow, SinkhornAlgorithm, WassersteinBarycenter,
-    WassersteinDistance,
+    AgentDistribution, AgentPoint, BrenierMap, CostMatrix, DiscreteMeasure, JKOFlow,
+    SinkhornAlgorithm, WassersteinBarycenter, WassersteinDistance,
 };
 
 // ── Lesson 1: Discrete Probability Measures ──────────────────────────────────
@@ -179,7 +178,10 @@ fn lesson_5_sinkhorn_algorithm() {
             .collect();
         println!("    [{}]", row.join(", "));
     }
-    println!("  Convergence iterations: {}", sinkhorn.convergence_history.len());
+    println!(
+        "  Convergence iterations: {}",
+        sinkhorn.convergence_history.len()
+    );
 
     // High regularization: more entropic, "softer" plan
     let mut sinkhorn_soft = SinkhornAlgorithm::new(1.0, 500, 1e-8);
@@ -214,12 +216,21 @@ fn lesson_6_monge_and_brenier() {
 
     // Compute the Brenier map (monotone rearrangement for 1D)
     let monge = BrenierMap::compute(&mu, &nu);
-    println!("Source μ: support = {:?}, weights = {:?}", mu.support, mu.weights);
-    println!("Target ν: support = {:?}, weights = {:?}", nu.support, nu.weights);
+    println!(
+        "Source μ: support = {:?}, weights = {:?}",
+        mu.support, mu.weights
+    );
+    println!(
+        "Target ν: support = {:?}, weights = {:?}",
+        nu.support, nu.weights
+    );
     println!("Brenier map T (monotone rearrangement):");
     println!("  mapping = {:?}", monge.mapping);
     for i in 0..mu.n() {
-        println!("  T({:.1}) = {:.1}", mu.support[i], nu.support[monge.mapping[i]]);
+        println!(
+            "  T({:.1}) = {:.1}",
+            mu.support[i], nu.support[monge.mapping[i]]
+        );
     }
 
     println!("  Is monotone? {}", BrenierMap::is_monotone(&mu, &monge));
@@ -232,7 +243,10 @@ fn lesson_6_monge_and_brenier() {
 
     // Verify pushforward
     let tolerance = 0.1;
-    println!("  Is valid Monge map? {}", monge.is_monge_map(&mu, &nu, tolerance));
+    println!(
+        "  Is valid Monge map? {}",
+        monge.is_monge_map(&mu, &nu, tolerance)
+    );
     println!();
 }
 
@@ -288,7 +302,10 @@ fn lesson_7_wasserstein_barycenters() {
     );
     println!("\nWeighted barycenter (0.2·μ₁ + 0.8·μ₂):");
     println!("  support = {:?}", weighted_bary.support);
-    println!("  mean = {:.4} (closer to μ₂'s mean = 4.5)", weighted_bary.mean());
+    println!(
+        "  mean = {:.4} (closer to μ₂'s mean = 4.5)",
+        weighted_bary.mean()
+    );
     println!();
 }
 
@@ -306,15 +323,34 @@ fn lesson_8_agents_and_jko() {
 
     // Create agents at various positions
     let agents = vec![
-        AgentPoint { id: "alice".into(), position: 0.0, capability: 0.8 },
-        AgentPoint { id: "bob".into(), position: 3.0, capability: 0.5 },
-        AgentPoint { id: "carol".into(), position: 5.0, capability: 0.9 },
-        AgentPoint { id: "dave".into(), position: 7.0, capability: 0.3 },
+        AgentPoint {
+            id: "alice".into(),
+            position: 0.0,
+            capability: 0.8,
+        },
+        AgentPoint {
+            id: "bob".into(),
+            position: 3.0,
+            capability: 0.5,
+        },
+        AgentPoint {
+            id: "carol".into(),
+            position: 5.0,
+            capability: 0.9,
+        },
+        AgentPoint {
+            id: "dave".into(),
+            position: 7.0,
+            capability: 0.3,
+        },
     ];
     let mut dist = AgentDistribution::new(agents.clone());
     println!("Agent distribution:");
     for a in &dist.agents {
-        println!("  {} at {:.1} (capability: {:.1})", a.id, a.position, a.capability);
+        println!(
+            "  {} at {:.1} (capability: {:.1})",
+            a.id, a.position, a.capability
+        );
     }
     println!("  mean = {:.2}", dist.measure.mean());
 
@@ -326,7 +362,10 @@ fn lesson_8_agents_and_jko() {
     let mut dist2 = AgentDistribution::new(agents);
     dist2.concentrate(0.5);
     println!("\nAfter concentrate(0.5):");
-    println!("  mean = {:.2} (same center, tighter)", dist2.measure.mean());
+    println!(
+        "  mean = {:.2} (same center, tighter)",
+        dist2.measure.mean()
+    );
 
     // Wasserstein distance between agent distributions
     let w = dist.w_distance(&dist2);
@@ -335,7 +374,11 @@ fn lesson_8_agents_and_jko() {
     // JKO gradient flow: minimize variance (agents cluster together)
     let initial = DiscreteMeasure::uniform(vec![0.0, 2.0, 4.0, 6.0, 8.0]);
     println!("\nJKO gradient flow (minimize variance):");
-    println!("  Initial mean = {:.2}, variance = {:.2}", initial.mean(), initial.variance());
+    println!(
+        "  Initial mean = {:.2}, variance = {:.2}",
+        initial.mean(),
+        initial.variance()
+    );
 
     let trajectory = JKOFlow::run(
         &initial,
@@ -348,18 +391,36 @@ fn lesson_8_agents_and_jko() {
     for (step, m) in trajectory.iter().enumerate() {
         println!(
             "  Step {}: mean = {:.2}, variance = {:.2}",
-            step, m.mean(), m.variance()
+            step,
+            m.mean(),
+            m.variance()
         );
     }
 
     // Interpolate between two agent distributions
     let d1 = AgentDistribution::new(vec![
-        AgentPoint { id: "a".into(), position: 0.0, capability: 1.0 },
-        AgentPoint { id: "b".into(), position: 4.0, capability: 0.0 },
+        AgentPoint {
+            id: "a".into(),
+            position: 0.0,
+            capability: 1.0,
+        },
+        AgentPoint {
+            id: "b".into(),
+            position: 4.0,
+            capability: 0.0,
+        },
     ]);
     let d2 = AgentDistribution::new(vec![
-        AgentPoint { id: "a".into(), position: 4.0, capability: 0.0 },
-        AgentPoint { id: "b".into(), position: 0.0, capability: 1.0 },
+        AgentPoint {
+            id: "a".into(),
+            position: 4.0,
+            capability: 0.0,
+        },
+        AgentPoint {
+            id: "b".into(),
+            position: 0.0,
+            capability: 1.0,
+        },
     ]);
     let interp = d1.barycenter_with(&d2, 0.5);
     println!("\nBarycenter interpolation (α = 0.5):");

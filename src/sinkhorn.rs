@@ -52,10 +52,11 @@ impl SinkhornAlgorithm {
                     }
                 }
                 if max_val.is_finite() {
-                    let lse: f64 = max_val + (0..m)
-                        .map(|j| ((g[j] - cost.costs.get(i, j)) / eps - max_val).exp())
-                        .sum::<f64>()
-                        .ln();
+                    let lse: f64 = max_val
+                        + (0..m)
+                            .map(|j| ((g[j] - cost.costs.get(i, j)) / eps - max_val).exp())
+                            .sum::<f64>()
+                            .ln();
                     f[i] = -eps * lse + eps * mu.weights[i].ln();
                 }
             }
@@ -70,10 +71,11 @@ impl SinkhornAlgorithm {
                     }
                 }
                 if max_val.is_finite() {
-                    let lse: f64 = max_val + (0..n)
-                        .map(|i| ((f[i] - cost.costs.get(i, j)) / eps - max_val).exp())
-                        .sum::<f64>()
-                        .ln();
+                    let lse: f64 = max_val
+                        + (0..n)
+                            .map(|i| ((f[i] - cost.costs.get(i, j)) / eps - max_val).exp())
+                            .sum::<f64>()
+                            .ln();
                     g[j] = -eps * lse + eps * nu.weights[j].ln();
                 }
             }
@@ -103,20 +105,14 @@ impl SinkhornAlgorithm {
             self.convergence_history.push(dual_norm);
 
             if max_err < self.tolerance {
-                let total = cost.total_cost(&TransportPlan::new(
-                    mu.clone(),
-                    nu.clone(),
-                    plan.clone(),
-                ));
+                let total =
+                    cost.total_cost(&TransportPlan::new(mu.clone(), nu.clone(), plan.clone()));
                 return (TransportPlan::new(mu.clone(), nu.clone(), plan), total);
             }
 
             if iter == self.max_iterations - 1 {
-                let total = cost.total_cost(&TransportPlan::new(
-                    mu.clone(),
-                    nu.clone(),
-                    plan.clone(),
-                ));
+                let total =
+                    cost.total_cost(&TransportPlan::new(mu.clone(), nu.clone(), plan.clone()));
                 return (TransportPlan::new(mu.clone(), nu.clone(), plan), total);
             }
         }

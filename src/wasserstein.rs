@@ -7,13 +7,27 @@ impl WassersteinDistance {
     /// W₁ via sorting (1D closed form): W₁ = Σᵢ |F_μ⁻¹(tᵢ) - F_ν⁻¹(tᵢ)| / n
     /// Uses CDF approach: W₁(μ,ν) = ∫ |F_μ(x) - F_ν(x)| dx
     pub fn w1(mu: &DiscreteMeasure, nu: &DiscreteMeasure) -> f64 {
-        let mut a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        let mut b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
+        let mut a: Vec<(f64, f64)> = mu
+            .support
+            .iter()
+            .zip(mu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
+        let mut b: Vec<(f64, f64)> = nu
+            .support
+            .iter()
+            .zip(nu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
         a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
         b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
 
         // W₁ via CDF integration over all breakpoints
-        let mut points: Vec<f64> = a.iter().map(|(x, _)| *x).chain(b.iter().map(|(x, _)| *x)).collect();
+        let mut points: Vec<f64> = a
+            .iter()
+            .map(|(x, _)| *x)
+            .chain(b.iter().map(|(x, _)| *x))
+            .collect();
         points.sort_by(|a, b| a.partial_cmp(b).unwrap());
         points.dedup();
 
@@ -35,7 +49,12 @@ impl WassersteinDistance {
         breakpoints.push(1.0);
 
         let mut cum_a = 0.0;
-        let mut sorted_a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
+        let mut sorted_a: Vec<(f64, f64)> = mu
+            .support
+            .iter()
+            .zip(mu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
         sorted_a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
         for (_, w) in &sorted_a {
             cum_a += w;
@@ -43,7 +62,12 @@ impl WassersteinDistance {
         }
 
         let mut cum_b = 0.0;
-        let mut sorted_b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
+        let mut sorted_b: Vec<(f64, f64)> = nu
+            .support
+            .iter()
+            .zip(nu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
         sorted_b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
         for (_, w) in &sorted_b {
             cum_b += w;
@@ -74,7 +98,12 @@ impl WassersteinDistance {
         breakpoints.push(1.0);
 
         let mut cum_a = 0.0;
-        let mut sorted_a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
+        let mut sorted_a: Vec<(f64, f64)> = mu
+            .support
+            .iter()
+            .zip(mu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
         sorted_a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
         for (_, w) in &sorted_a {
             cum_a += w;
@@ -82,7 +111,12 @@ impl WassersteinDistance {
         }
 
         let mut cum_b = 0.0;
-        let mut sorted_b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
+        let mut sorted_b: Vec<(f64, f64)> = nu
+            .support
+            .iter()
+            .zip(nu.weights.iter())
+            .map(|(x, w)| (*x, *w))
+            .collect();
         sorted_b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
         for (_, w) in &sorted_b {
             cum_b += w;
@@ -152,9 +186,7 @@ impl WassersteinDistance {
                                 let delta_c = cost.costs.get(i2, j2) + cost.costs.get(i1, j1)
                                     - cost.costs.get(i1, j2)
                                     - cost.costs.get(i2, j1);
-                                if delta_c < -1e-10
-                                    && plan.get(i1, j1) > 1e-12
-                                {
+                                if delta_c < -1e-10 && plan.get(i1, j1) > 1e-12 {
                                     let amt = plan.get(i1, j1).min(1e-3);
                                     plan.set(i1, j1, plan.get(i1, j1) - amt);
                                     plan.set(i2, j2, plan.get(i2, j2) + amt);

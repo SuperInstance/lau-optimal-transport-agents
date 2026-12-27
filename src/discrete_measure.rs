@@ -9,7 +9,11 @@ pub struct DiscreteMeasure {
 
 impl DiscreteMeasure {
     pub fn new(support: Vec<f64>, weights: Vec<f64>) -> Self {
-        assert_eq!(support.len(), weights.len(), "support and weights must have same length");
+        assert_eq!(
+            support.len(),
+            weights.len(),
+            "support and weights must have same length"
+        );
         Self { support, weights }
     }
 
@@ -59,8 +63,7 @@ impl DiscreteMeasure {
     }
 
     pub fn is_probability(&self) -> bool {
-        self.weights.iter().all(|w| *w >= 0.0)
-            && (self.total_mass() - 1.0).abs() < 1e-9
+        self.weights.iter().all(|w| *w >= 0.0) && (self.total_mass() - 1.0).abs() < 1e-9
     }
 
     pub fn normalize(&mut self) {

@@ -83,7 +83,11 @@ impl TransportPlan {
     pub fn new(source: DiscreteMeasure, target: DiscreteMeasure, plan: DenseMatrix) -> Self {
         assert_eq!(plan.rows(), source.n());
         assert_eq!(plan.cols(), target.n());
-        Self { source, target, plan }
+        Self {
+            source,
+            target,
+            plan,
+        }
     }
 
     /// Σᵢⱼ γᵢⱼ cᵢⱼ
