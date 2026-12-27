@@ -18,7 +18,7 @@ impl DenseMatrix {
 
     /// An empty matrix if more than [`MAX_ENTRIES`] are asked for.
     pub fn zeros(rows: usize, cols: usize) -> Self {
-        if rows.saturating_mul(cols.max(1)) > MAX_ENTRIES {
+        if rows == 0 || rows.saturating_mul(cols.max(1)) > MAX_ENTRIES {
             return Self { data: Vec::new() };
         }
         Self {

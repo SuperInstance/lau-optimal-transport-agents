@@ -78,10 +78,25 @@ impl WassersteinDistance {
         check_problem(mu, nu, cost, MAX_EMD_ENTRIES)?;
         let (n, m) = (mu.n(), nu.n());
         let c = |i: usize, j: usize| cost.costs.get(i, j);
-        let scale = (0..n)
+        let largest = (0..n)
             .flat_map(|i| (0..m).map(move |j| (i, j)))
-            .fold(1.0_f64, |a, (i, j)| a.max(c(i, j).abs()));
-        let slack = 1e-12 * scale;
+            .fold(0.0_f64, |a, (i, j)| a.max(c(i, j).abs()));
+        // Paths are compared in whole numbers, so that no tolerance can hide
+        // a real difference: the largest cost becomes about 2^110.
+        let shift = if largest > 0.0 {
+            110 - largest.log2().floor() as i32
+        } else {
+            0
+        };
+        // In two factors: one alone could overflow.
+        let half = shift / 2;
+        let whole: Vec<Vec<i128>> = (0..n)
+            .map(|i| {
+                (0..m)
+                    .map(|j| (c(i, j) * 2f64.powi(half) * 2f64.powi(shift - half)).round() as i128)
+                    .collect()
+            })
+            .collect();
         let mut supply = mu.weights.clone();
         let mut demand = nu.weights.clone();
         let mut flow = vec![vec![0.0_f64; m]; n];
@@ -89,33 +104,44 @@ impl WassersteinDistance {
             if supply.iter().all(|&s| s <= 1e-12) || demand.iter().all(|&d| d <= 1e-12) {
                 let mut plan = DenseMatrix::zeros(n, m);
                 let mut total = 0.0;
+                let mut used = 1.0_f64;
                 for (i, row) in flow.iter().enumerate() {
                     for (j, &x) in row.iter().enumerate() {
                         plan.set(i, j, x);
                         total += x * c(i, j);
+                        if x > 1e-12 {
+                            used = used.max(c(i, j).abs());
+                        }
                     }
+                }
+                // What rounding to whole numbers may have lost.
+                if largest * 2f64.powi(-100) > 1e-9 * used {
+                    return Err("could not solve: costs too far apart".into());
                 }
                 return Ok((total, TransportPlan::new(mu.clone(), nu.clone(), plan)));
             }
             // Bellman-Ford from every source that still has mass.
-            let mut row_dist: Vec<f64> = supply
+            let mut row_dist: Vec<i128> = supply
                 .iter()
-                .map(|&s| if s > 1e-12 { 0.0 } else { f64::INFINITY })
+                .map(|&s| if s > 1e-12 { 0 } else { i128::MAX })
                 .collect();
-            let mut col_dist = vec![f64::INFINITY; m];
+            let mut col_dist = vec![i128::MAX; m];
             let mut row_from = vec![usize::MAX; n];
             let mut col_from = vec![usize::MAX; m];
             for _ in 0..n + m {
                 let mut changed = false;
                 for i in 0..n {
                     for j in 0..m {
-                        if row_dist[i] + c(i, j) < col_dist[j] - slack {
-                            col_dist[j] = row_dist[i] + c(i, j);
+                        if row_dist[i] != i128::MAX && row_dist[i] + whole[i][j] < col_dist[j] {
+                            col_dist[j] = row_dist[i] + whole[i][j];
                             col_from[j] = i;
                             changed = true;
                         }
-                        if flow[i][j] > 1e-15 && col_dist[j] - c(i, j) < row_dist[i] - slack {
-                            row_dist[i] = col_dist[j] - c(i, j);
+                        if flow[i][j] > 1e-15
+                            && col_dist[j] != i128::MAX
+                            && col_dist[j] - whole[i][j] < row_dist[i]
+                        {
+                            row_dist[i] = col_dist[j] - whole[i][j];
                             row_from[i] = j;
                             changed = true;
                         }
@@ -127,7 +153,7 @@ impl WassersteinDistance {
             }
             let Some(end) = (0..m)
                 .filter(|&j| demand[j] > 1e-12 && col_from[j] != usize::MAX)
-                .min_by(|&a, &b| col_dist[a].total_cmp(&col_dist[b]))
+                .min_by_key(|&j| col_dist[j])
             else {
                 break;
             };

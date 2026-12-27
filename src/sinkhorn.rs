@@ -22,8 +22,8 @@ impl SinkhornAlgorithm {
         }
     }
 
-    /// Compute approximate OT via Sinkhorn iterations (log-domain stabilized).
-    /// Returns (transport_plan, regularized_distance W̃_ε).
+    /// Log-domain Sinkhorn iterations. The returned number is the cost of the
+    /// plan, without the entropy term.
     /// The regularised plan and its cost. An error for invalid input, or if
     /// the marginals are not within `tolerance` after `max_iterations`.
     pub fn compute(

@@ -90,3 +90,51 @@ fn wp_matches_a_fine_quantile_sum() {
     let got = WassersteinDistance::wp(&mu, &nu, 3.0);
     assert!((got - sum.cbrt()).abs() < 1e-9, "{got}");
 }
+
+/// A large "forbidden" cost, or very small costs, must not blur the others.
+#[test]
+fn earth_movers_is_exact_when_costs_differ_widely() {
+    let mut seed = 9u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (seed >> 33) % 1000
+    };
+    for case in 0..600 {
+        let n = 2 + case % 4;
+        let (unit, forbidden) = [(1e-3, 1e13), (1e-16, 1e-13), (1e-3, 1e18)][case % 3];
+        let table: Vec<Vec<f64>> = (0..n)
+            .map(|_| {
+                (0..n)
+                    .map(|_| match next() {
+                        x if x < 200 => forbidden,
+                        x => x as f64 * unit,
+                    })
+                    .collect()
+            })
+            .collect();
+        let points: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let mu = DiscreteMeasure::uniform(points.clone());
+        let cost = CostMatrix::from_custom(&points, &points, &|x, y| table[x as usize][y as usize]);
+        let (got, _) = WassersteinDistance::earth_movers(&mu, &mu, &cost).unwrap();
+        let want = brute(&table, &mut Vec::new());
+        assert!(
+            (got - want).abs() <= 1e-9 * want.abs(),
+            "case {case}: {got} {want}"
+        );
+    }
+}
+
+#[test]
+fn earth_movers_refuses_costs_it_cannot_tell_apart() {
+    let mu = DiscreteMeasure::uniform(vec![0.0, 1.0]);
+    let table = [[2.0, 1.0], [1.0, 1e300]];
+    let cost = CostMatrix::from_custom(&[0.0, 1.0], &[0.0, 1.0], &|x, y| {
+        table[x as usize][y as usize]
+    });
+    assert!(WassersteinDistance::earth_movers(&mu, &mu, &cost).is_err());
+}
+
+#[test]
+fn an_empty_matrix_of_any_width_does_not_panic() {
+    assert_eq!(DenseMatrix::zeros(0, usize::MAX).rows(), 0);
+}

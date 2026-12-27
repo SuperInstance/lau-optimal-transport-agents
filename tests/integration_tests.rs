@@ -808,7 +808,7 @@ mod tests {
         let cost = CostMatrix::from_euclidean_squared(&[0.0, 1.0, 2.0], &[1.0, 2.0, 3.0]);
         let true_w2 = WassersteinDistance::w2(&mu, &nu);
 
-        let mut sink = SinkhornAlgorithm::new(0.001, 5000, 1e-5);
+        let mut sink = SinkhornAlgorithm::new(0.001, 100000, 1e-12);
         let (_, w_approx) = sink.compute(&cost, &mu, &nu).unwrap();
 
         assert!(
