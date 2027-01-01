@@ -53,6 +53,10 @@ impl CostMatrix {
     }
 
     pub fn total_cost(&self, plan: &TransportPlan) -> f64 {
+        // NaN if the plan is not the size of the costs.
+        if plan.plan.rows() != self.costs.rows() || plan.plan.cols() != self.costs.cols() {
+            return f64::NAN;
+        }
         let mut total = 0.0;
         for i in 0..self.costs.rows() {
             for j in 0..self.costs.cols() {
@@ -81,9 +85,11 @@ pub struct TransportPlan {
 
 impl TransportPlan {
     pub fn new(source: DiscreteMeasure, target: DiscreteMeasure, plan: DenseMatrix) -> Self {
-        assert_eq!(plan.rows(), source.n());
-        assert_eq!(plan.cols(), target.n());
-        Self { source, target, plan }
+        Self {
+            source,
+            target,
+            plan,
+        }
     }
 
     /// Σᵢⱼ γᵢⱼ cᵢⱼ
@@ -93,17 +99,13 @@ impl TransportPlan {
 
     /// Row sums = source weights, col sums = target weights.
     pub fn marginals_valid(&self, tolerance: f64) -> bool {
-        for i in 0..self.plan.rows() {
-            if (self.plan.row_sum(i) - self.source.weights[i]).abs() > tolerance {
-                return false;
-            }
-        }
-        for j in 0..self.plan.cols() {
-            if (self.plan.col_sum(j) - self.target.weights[j]).abs() > tolerance {
-                return false;
-            }
-        }
-        true
+        self.plan.rows() == self.source.weights.len()
+            && self.plan.cols() == self.target.weights.len()
+            && self.plan.is_rectangular()
+            && (0..self.plan.rows())
+                .all(|i| (self.plan.row_sum(i) - self.source.weights[i]).abs() <= tolerance)
+            && (0..self.plan.cols())
+                .all(|j| (self.plan.col_sum(j) - self.target.weights[j]).abs() <= tolerance)
     }
 
     pub fn total_mass(&self) -> f64 {

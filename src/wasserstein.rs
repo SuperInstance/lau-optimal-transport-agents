@@ -1,238 +1,211 @@
+//! Wasserstein distances between measures on the line, and optimal transport
+//! for any cost.
+
 use crate::{CostMatrix, DenseMatrix, DiscreteMeasure, TransportPlan};
 
-/// W_p Wasserstein distances and earth mover's distance.
+/// Exact distances. Each returns NaN if a measure is not valid (see
+/// [`DiscreteMeasure::is_valid`]).
 pub struct WassersteinDistance;
 
+/// Most entries of a cost matrix that `earth_movers` solves.
+pub const MAX_EMD_ENTRIES: usize = 40_000;
+
+/// The monotone coupling of two valid measures: (source, target, mass).
+pub(crate) fn coupling(mu: &DiscreteMeasure, nu: &DiscreteMeasure) -> Vec<(usize, usize, f64)> {
+    let (a, b) = (mu.order(), nu.order());
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    let (mut left_a, mut left_b) = (mu.weights[a[0]], nu.weights[b[0]]);
+    loop {
+        let mass = left_a.min(left_b);
+        if mass > 0.0 {
+            out.push((a[i], b[j], mass));
+        }
+        left_a -= mass;
+        left_b -= mass;
+        // At least one side is used up.
+        if left_a <= left_b && i + 1 < a.len() {
+            i += 1;
+            left_a += mu.weights[a[i]];
+        } else if j + 1 < b.len() {
+            j += 1;
+            left_b += nu.weights[b[j]];
+        } else if i + 1 < a.len() {
+            i += 1;
+            left_a += mu.weights[a[i]];
+        } else {
+            return out;
+        }
+    }
+}
+
 impl WassersteinDistance {
-    /// W₁ via sorting (1D closed form): W₁ = Σᵢ |F_μ⁻¹(tᵢ) - F_ν⁻¹(tᵢ)| / n
-    /// Uses CDF approach: W₁(μ,ν) = ∫ |F_μ(x) - F_ν(x)| dx
     pub fn w1(mu: &DiscreteMeasure, nu: &DiscreteMeasure) -> f64 {
-        let mut a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        let mut b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-
-        // W₁ via CDF integration over all breakpoints
-        let mut points: Vec<f64> = a.iter().map(|(x, _)| *x).chain(b.iter().map(|(x, _)| *x)).collect();
-        points.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        points.dedup();
-
-        let mut total = 0.0;
-        for window in points.windows(2) {
-            let dx = window[1] - window[0];
-            let mid = (window[0] + window[1]) / 2.0;
-            let diff = (mu.cdf(mid) - nu.cdf(mid)).abs();
-            total += diff * dx;
-        }
-        total
+        Self::wp(mu, nu, 1.0)
     }
 
-    /// W₂ via 1D quantile function: W₂² = ∫₀¹ (F_μ⁻¹(t) - F_ν⁻¹(t))² dt
     pub fn w2(mu: &DiscreteMeasure, nu: &DiscreteMeasure) -> f64 {
-        // Combine all quantile breakpoints from both measures
-        let mut breakpoints = Vec::new();
-        breakpoints.push(0.0);
-        breakpoints.push(1.0);
-
-        let mut cum_a = 0.0;
-        let mut sorted_a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        sorted_a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        for (_, w) in &sorted_a {
-            cum_a += w;
-            breakpoints.push(cum_a);
-        }
-
-        let mut cum_b = 0.0;
-        let mut sorted_b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        sorted_b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        for (_, w) in &sorted_b {
-            cum_b += w;
-            breakpoints.push(cum_b);
-        }
-
-        breakpoints.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        breakpoints.dedup();
-
-        // Integrate using midpoint rule over each interval
-        let mut integral = 0.0;
-        for window in breakpoints.windows(2) {
-            let t0 = window[0];
-            let t1 = window[1];
-            let t_mid = (t0 + t1) / 2.0;
-            let dt = t1 - t0;
-            let diff = mu.quantile(t_mid) - nu.quantile(t_mid);
-            integral += diff * diff * dt;
-        }
-
-        integral.sqrt()
+        Self::wp(mu, nu, 2.0)
     }
 
-    /// General W_p via quantile formula.
+    /// NaN unless `p` is finite and at least 1.
     pub fn wp(mu: &DiscreteMeasure, nu: &DiscreteMeasure, p: f64) -> f64 {
-        let mut breakpoints = Vec::new();
-        breakpoints.push(0.0);
-        breakpoints.push(1.0);
-
-        let mut cum_a = 0.0;
-        let mut sorted_a: Vec<(f64, f64)> = mu.support.iter().zip(mu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        sorted_a.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        for (_, w) in &sorted_a {
-            cum_a += w;
-            breakpoints.push(cum_a);
+        if !mu.is_valid() || !nu.is_valid() || !(p.is_finite() && p >= 1.0) {
+            return f64::NAN;
         }
-
-        let mut cum_b = 0.0;
-        let mut sorted_b: Vec<(f64, f64)> = nu.support.iter().zip(nu.weights.iter()).map(|(x, w)| (*x, *w)).collect();
-        sorted_b.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        for (_, w) in &sorted_b {
-            cum_b += w;
-            breakpoints.push(cum_b);
+        // Masses below 1e-12 are rounding left over from the weights.
+        let pairs: Vec<(f64, f64)> = coupling(mu, nu)
+            .into_iter()
+            .filter(|&(_, _, m)| m > 1e-12)
+            .map(|(i, j, m)| ((mu.support[i] - nu.support[j]).abs(), m))
+            .collect();
+        let largest = pairs.iter().fold(0.0_f64, |a, &(d, _)| a.max(d));
+        if largest == 0.0 || largest.is_infinite() {
+            return largest;
         }
-
-        breakpoints.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        breakpoints.dedup();
-
-        let mut integral = 0.0;
-        for window in breakpoints.windows(2) {
-            let t_mid = (window[0] + window[1]) / 2.0;
-            let dt = window[1] - window[0];
-            let diff = (mu.quantile(t_mid) - nu.quantile(t_mid)).abs();
-            integral += diff.powf(p) * dt;
-        }
-
-        integral.powf(1.0 / p)
+        // Scaled by the largest step so that large p does not overflow.
+        let sum: f64 = pairs.iter().map(|&(d, m)| m * (d / largest).powf(p)).sum();
+        largest * sum.powf(1.0 / p)
     }
 
-    /// Earth mover's distance via LP (simplex-like approach for small problems).
-    /// Uses a basic iterative proportional fitting / network simplex approximation.
+    /// Optimal transport for any finite cost matrix, by successive shortest
+    /// paths. Returns the cost and a plan.
     pub fn earth_movers(
         mu: &DiscreteMeasure,
         nu: &DiscreteMeasure,
         cost: &CostMatrix,
-    ) -> (f64, TransportPlan) {
-        let n = mu.n();
-        let m = nu.n();
-
-        // North-west corner method for initial feasible solution
-        let mut plan = DenseMatrix::zeros(n, m);
-        let mut supply: Vec<f64> = mu.weights.clone();
-        let mut demand: Vec<f64> = nu.weights.clone();
-
-        let mut i = 0;
-        let mut j = 0;
-        while i < n && j < m {
-            let amt = supply[i].min(demand[j]);
-            plan.set(i, j, amt);
-            supply[i] -= amt;
-            demand[j] -= amt;
-            if supply[i] < 1e-12 {
-                i += 1;
-            }
-            if demand[j] < 1e-12 {
-                j += 1;
-            }
-        }
-
-        // Simple improvement: modi method / stepping stone (simplified)
-        // For small problems, just do a few iterations of cost reduction
-        for _ in 0..100 {
-            let mut improved = false;
-            for i1 in 0..n {
-                for j1 in 0..m {
-                    if plan.get(i1, j1) > 1e-12 {
-                        for i2 in 0..n {
-                            for j2 in 0..m {
-                                if (i1, j1) == (i2, j2) {
-                                    continue;
-                                }
-                                if plan.get(i2, j2) > 1e-12 {
-                                    continue; // skip occupied
-                                }
-                                // Try sending flow through alternate path
-                                let delta_c = cost.costs.get(i2, j2) + cost.costs.get(i1, j1)
-                                    - cost.costs.get(i1, j2)
-                                    - cost.costs.get(i2, j1);
-                                if delta_c < -1e-10
-                                    && plan.get(i1, j1) > 1e-12
-                                {
-                                    let amt = plan.get(i1, j1).min(1e-3);
-                                    plan.set(i1, j1, plan.get(i1, j1) - amt);
-                                    plan.set(i2, j2, plan.get(i2, j2) + amt);
-                                    plan.set(i1, j2, plan.get(i1, j2) + amt);
-                                    plan.set(i2, j1, plan.get(i2, j1) - amt);
-                                    // Clamp negatives
-                                    for ii in 0..n {
-                                        for jj in 0..m {
-                                            if plan.get(ii, jj) < 0.0 {
-                                                plan.set(ii, jj, 0.0);
-                                            }
-                                        }
-                                    }
-                                    improved = true;
-                                }
-                            }
+    ) -> Result<(f64, TransportPlan), String> {
+        check_problem(mu, nu, cost, MAX_EMD_ENTRIES)?;
+        let (n, m) = (mu.n(), nu.n());
+        let c = |i: usize, j: usize| cost.costs.get(i, j);
+        let largest = (0..n)
+            .flat_map(|i| (0..m).map(move |j| (i, j)))
+            .fold(0.0_f64, |a, (i, j)| a.max(c(i, j).abs()));
+        // Paths are compared in whole numbers, so that no tolerance can hide
+        // a real difference: the largest cost becomes about 2^110.
+        let shift = if largest > 0.0 {
+            110 - largest.log2().floor() as i32
+        } else {
+            0
+        };
+        // In two factors: one alone could overflow.
+        let half = shift / 2;
+        let whole: Vec<Vec<i128>> = (0..n)
+            .map(|i| {
+                (0..m)
+                    .map(|j| (c(i, j) * 2f64.powi(half) * 2f64.powi(shift - half)).round() as i128)
+                    .collect()
+            })
+            .collect();
+        let mut supply = mu.weights.clone();
+        let mut demand = nu.weights.clone();
+        let mut flow = vec![vec![0.0_f64; m]; n];
+        for _ in 0..4 * (n * m + n + m) {
+            if supply.iter().all(|&s| s <= 1e-12) || demand.iter().all(|&d| d <= 1e-12) {
+                let mut plan = DenseMatrix::zeros(n, m);
+                let mut total = 0.0;
+                let mut used = 1.0_f64;
+                for (i, row) in flow.iter().enumerate() {
+                    for (j, &x) in row.iter().enumerate() {
+                        plan.set(i, j, x);
+                        total += x * c(i, j);
+                        if x > 1e-12 {
+                            used = used.max(c(i, j).abs());
                         }
                     }
                 }
+                // What rounding to whole numbers may have lost.
+                if largest * 2f64.powi(-100) > 1e-9 * used {
+                    return Err("could not solve: costs too far apart".into());
+                }
+                return Ok((total, TransportPlan::new(mu.clone(), nu.clone(), plan)));
             }
-            if !improved {
+            // Bellman-Ford from every source that still has mass.
+            let mut row_dist: Vec<i128> = supply
+                .iter()
+                .map(|&s| if s > 1e-12 { 0 } else { i128::MAX })
+                .collect();
+            let mut col_dist = vec![i128::MAX; m];
+            let mut row_from = vec![usize::MAX; n];
+            let mut col_from = vec![usize::MAX; m];
+            for _ in 0..n + m {
+                let mut changed = false;
+                for i in 0..n {
+                    for j in 0..m {
+                        if row_dist[i] != i128::MAX && row_dist[i] + whole[i][j] < col_dist[j] {
+                            col_dist[j] = row_dist[i] + whole[i][j];
+                            col_from[j] = i;
+                            changed = true;
+                        }
+                        if flow[i][j] > 1e-15
+                            && col_dist[j] != i128::MAX
+                            && col_dist[j] - whole[i][j] < row_dist[i]
+                        {
+                            row_dist[i] = col_dist[j] - whole[i][j];
+                            row_from[i] = j;
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            let Some(end) = (0..m)
+                .filter(|&j| demand[j] > 1e-12 && col_from[j] != usize::MAX)
+                .min_by_key(|&j| col_dist[j])
+            else {
                 break;
+            };
+            // Walk back to the source, then push the smallest amount along.
+            let mut path = Vec::new();
+            let mut j = end;
+            let start = loop {
+                let i = col_from[j];
+                path.push((i, j));
+                if row_from[i] == usize::MAX {
+                    break i;
+                }
+                if path.len() > n + m {
+                    return Err("could not solve: costs too far apart".into());
+                }
+                j = row_from[i];
+            };
+            let mut amount = supply[start].min(demand[end]);
+            for pair in path.windows(2) {
+                amount = amount.min(flow[pair[0].0][pair[1].1]);
             }
+            for &(i, j) in &path {
+                flow[i][j] += amount;
+            }
+            for pair in path.windows(2) {
+                flow[pair[0].0][pair[1].1] -= amount;
+            }
+            supply[start] -= amount;
+            demand[end] -= amount;
         }
-
-        // For truly optimal: use the 1D quantile approach for Euclidean cost
-        // This gives the exact optimal transport plan for 1D problems
-        let exact_plan = Self::optimal_plan_1d(mu, nu);
-        let total = cost.total_cost(&exact_plan);
-        (total, exact_plan)
+        Err("could not solve".into())
     }
+}
 
-    /// Compute the exact optimal transport plan for 1D measures (monotone coupling).
-    fn optimal_plan_1d(mu: &DiscreteMeasure, nu: &DiscreteMeasure) -> TransportPlan {
-        let mut a: Vec<(usize, f64, f64)> = mu
-            .support
-            .iter()
-            .enumerate()
-            .zip(mu.weights.iter())
-            .map(|((i, x), w)| (i, *x, *w))
-            .collect();
-        let mut b: Vec<(usize, f64, f64)> = nu
-            .support
-            .iter()
-            .enumerate()
-            .zip(nu.weights.iter())
-            .map(|((j, y), w)| (j, *y, *w))
-            .collect();
-        a.sort_by(|p, q| p.1.partial_cmp(&q.1).unwrap());
-        b.sort_by(|p, q| p.1.partial_cmp(&q.1).unwrap());
-
-        let mut plan = DenseMatrix::zeros(mu.n(), nu.n());
-        let mut ia = 0;
-        let mut ib = 0;
-        let mut rem_a = a[ia].2;
-        let mut rem_b = b[ib].2;
-
-        while ia < a.len() && ib < b.len() {
-            let amt = rem_a.min(rem_b);
-            plan.set(a[ia].0, b[ib].0, plan.get(a[ia].0, b[ib].0) + amt);
-            rem_a -= amt;
-            rem_b -= amt;
-            if rem_a < 1e-15 && ia + 1 < a.len() {
-                ia += 1;
-                rem_a = a[ia].2;
-            }
-            if rem_b < 1e-15 && ib + 1 < b.len() {
-                ib += 1;
-                rem_b = b[ib].2;
-            }
-            if ia == a.len() - 1 && rem_a < 1e-15 {
-                break;
-            }
-            if ib == b.len() - 1 && rem_b < 1e-15 {
-                break;
-            }
-        }
-
-        TransportPlan::new(mu.clone(), nu.clone(), plan)
+pub(crate) fn check_problem(
+    mu: &DiscreteMeasure,
+    nu: &DiscreteMeasure,
+    cost: &CostMatrix,
+    limit: usize,
+) -> Result<(), String> {
+    if !mu.is_valid() || !nu.is_valid() {
+        return Err("both measures must be probability measures".into());
     }
+    if mu.n().saturating_mul(nu.n()) > limit {
+        return Err(format!("too large: at most {limit} cost entries"));
+    }
+    let fits = cost.costs.rows() == mu.n()
+        && cost.costs.cols() == nu.n()
+        && cost.costs.is_rectangular()
+        && cost.costs.data().iter().flatten().all(|c| c.is_finite());
+    if !fits {
+        return Err("costs must be finite and one per pair of points".into());
+    }
+    Ok(())
 }

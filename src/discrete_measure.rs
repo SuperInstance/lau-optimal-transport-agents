@@ -9,7 +9,6 @@ pub struct DiscreteMeasure {
 
 impl DiscreteMeasure {
     pub fn new(support: Vec<f64>, weights: Vec<f64>) -> Self {
-        assert_eq!(support.len(), weights.len(), "support and weights must have same length");
         Self { support, weights }
     }
 
@@ -27,6 +26,15 @@ impl DiscreteMeasure {
             support: vec![x],
             weights: vec![1.0],
         }
+    }
+
+    /// Is this a probability measure: as many weights as points, at least
+    /// one, all finite, weights not negative and summing to 1 (within 1e-9)?
+    pub fn is_valid(&self) -> bool {
+        !self.support.is_empty()
+            && self.support.len() == self.weights.len()
+            && self.support.iter().all(|x| x.is_finite())
+            && self.is_probability()
     }
 
     pub fn n(&self) -> usize {
@@ -59,8 +67,7 @@ impl DiscreteMeasure {
     }
 
     pub fn is_probability(&self) -> bool {
-        self.weights.iter().all(|w| *w >= 0.0)
-            && (self.total_mass() - 1.0).abs() < 1e-9
+        self.weights.iter().all(|w| *w >= 0.0) && (self.total_mass() - 1.0).abs() < 1e-9
     }
 
     pub fn normalize(&mut self) {
@@ -82,22 +89,28 @@ impl DiscreteMeasure {
             .sum()
     }
 
-    /// Quantile function (inverse CDF) at level t ∈ [0,1].
-    /// Interpolates linearly between support points.
+    /// The smallest point with cumulative weight at least `t`. NaN if the
+    /// measure is not valid or `t` is NaN.
     pub fn quantile(&self, t: f64) -> f64 {
+        if !self.is_valid() || t.is_nan() {
+            return f64::NAN;
+        }
         let mut cumulative = 0.0;
-        // Sort indices by support
-        let mut indices: Vec<usize> = (0..self.n()).collect();
-        indices.sort_by(|&a, &b| self.support[a].partial_cmp(&self.support[b]).unwrap());
-
-        for &idx in &indices {
-            let _prev_cum = cumulative;
+        let order = self.order();
+        for &idx in &order {
             cumulative += self.weights[idx];
-            if cumulative >= t - 1e-12 {
+            if self.weights[idx] > 0.0 && cumulative >= t - 1e-12 {
                 return self.support[idx];
             }
         }
-        // If we're here, return last support point
-        self.support[*indices.last().unwrap()]
+        let last = order.iter().rev().find(|&&i| self.weights[i] > 0.0);
+        last.map_or(f64::NAN, |&i| self.support[i])
+    }
+
+    /// Indices of the points from smallest to largest.
+    pub(crate) fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.support.len()).collect();
+        order.sort_by(|&a, &b| self.support[a].total_cmp(&self.support[b]));
+        order
     }
 }

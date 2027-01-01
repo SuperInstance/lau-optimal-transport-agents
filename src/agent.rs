@@ -28,6 +28,9 @@ impl AgentDistribution {
 
     /// Shift the distribution by amount in the given direction.
     pub fn shift(&mut self, direction: f64, amount: f64) {
+        if !(direction * amount).is_finite() {
+            return;
+        }
         for agent in &mut self.agents {
             agent.position += direction * amount;
         }
@@ -38,6 +41,9 @@ impl AgentDistribution {
 
     /// Increase variance by scaling positions outward from the mean.
     pub fn spread(&mut self, amount: f64) {
+        if !amount.is_finite() {
+            return;
+        }
         let mean = self.measure.mean();
         for agent in &mut self.agents {
             agent.position = mean + (agent.position - mean) * (1.0 + amount);
@@ -49,6 +55,9 @@ impl AgentDistribution {
 
     /// Decrease variance by scaling positions inward toward the mean.
     pub fn concentrate(&mut self, amount: f64) {
+        if !amount.is_finite() {
+            return;
+        }
         let mean = self.measure.mean();
         let factor = (1.0 - amount).max(0.0);
         for agent in &mut self.agents {
@@ -64,26 +73,33 @@ impl AgentDistribution {
         WassersteinDistance::w2(&self.measure, &other.measure)
     }
 
-    /// Interpolant barycenter with another distribution.
-    pub fn barycenter_with(&self, other: &AgentDistribution, alpha: f64) -> AgentDistribution {
+    /// The W2 interpolation towards `other`: agents are paired in order of
+    /// position. `None` unless both have the same non-zero number of agents
+    /// and `alpha` is in [0, 1].
+    pub fn barycenter_with(
+        &self,
+        other: &AgentDistribution,
+        alpha: f64,
+    ) -> Option<AgentDistribution> {
         let n = self.agents.len();
-        let mut new_agents = Vec::with_capacity(n);
-        let mut new_support = Vec::with_capacity(n);
-
-        // Simple linear interpolation of positions
-        for i in 0..n {
-            let pos = (1.0 - alpha) * self.agents[i].position + alpha * other.agents.get(i).map(|a| a.position).unwrap_or(self.agents[i].position);
-            new_support.push(pos);
-            new_agents.push(AgentPoint {
-                id: format!("interp_{}", i),
-                position: pos,
-                capability: (1.0 - alpha) * self.agents[i].capability
-                    + alpha * other.agents.get(i).map(|a| a.capability).unwrap_or(self.agents[i].capability),
-            });
+        if n == 0 || other.agents.len() != n || !(0.0..=1.0).contains(&alpha) {
+            return None;
         }
-
-        let weights = vec![1.0 / n as f64; n];
-        let measure = DiscreteMeasure::new(new_support, weights);
-        AgentDistribution { agents: new_agents, measure }
+        let sorted = |agents: &[AgentPoint]| {
+            let mut v = agents.to_vec();
+            v.sort_by(|a, b| a.position.total_cmp(&b.position));
+            v
+        };
+        let agents = sorted(&self.agents)
+            .iter()
+            .zip(sorted(&other.agents))
+            .enumerate()
+            .map(|(i, (a, b))| AgentPoint {
+                id: format!("interp_{i}"),
+                position: (1.0 - alpha) * a.position + alpha * b.position,
+                capability: (1.0 - alpha) * a.capability + alpha * b.capability,
+            })
+            .collect();
+        Some(AgentDistribution::new(agents))
     }
 }

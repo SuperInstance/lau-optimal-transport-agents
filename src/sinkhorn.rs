@@ -1,4 +1,5 @@
 #![allow(clippy::needless_range_loop)]
+use crate::wasserstein::check_problem;
 use crate::{CostMatrix, DenseMatrix, DiscreteMeasure, TransportPlan};
 
 /// Entropic regularization for fast optimal transport (Sinkhorn algorithm).
@@ -21,17 +22,33 @@ impl SinkhornAlgorithm {
         }
     }
 
-    /// Compute approximate OT via Sinkhorn iterations (log-domain stabilized).
-    /// Returns (transport_plan, regularized_distance W̃_ε).
+    /// Log-domain Sinkhorn iterations. The returned number is the cost of the
+    /// plan, without the entropy term.
+    /// The regularised plan and its cost. An error for invalid input, or if
+    /// the marginals are not within `tolerance` after `max_iterations`.
     pub fn compute(
         &mut self,
         cost: &CostMatrix,
         mu: &DiscreteMeasure,
         nu: &DiscreteMeasure,
-    ) -> (TransportPlan, f64) {
+    ) -> Result<(TransportPlan, f64), String> {
+        self.convergence_history.clear();
+        check_problem(mu, nu, cost, 1_000_000)?;
+        if !(self.regularization > 0.0 && self.regularization.is_finite()) {
+            return Err("regularization must be positive and finite".into());
+        }
         let n = mu.n();
         let m = nu.n();
-        let eps = self.regularization;
+        // Start with a soft problem and tighten it (epsilon scaling): small
+        // regularisation alone converges very slowly.
+        let largest = cost
+            .costs
+            .data()
+            .iter()
+            .flatten()
+            .fold(0.0_f64, |a, c| a.max(c.abs()));
+        let mut eps = largest.max(self.regularization);
+        let mut at_this_eps = 0;
 
         // Use log-domain Sinkhorn for numerical stability
         // f[i] and g[j] are log-domain dual variables
@@ -40,7 +57,7 @@ impl SinkhornAlgorithm {
 
         self.convergence_history.clear();
 
-        for iter in 0..self.max_iterations {
+        for _ in 0..self.max_iterations.min(100_000) {
             // Update f: f[i] = -eps * log( sum_j exp( (g[j] - C[i][j]) / eps ) ) + eps * log(a[i])
             // Using logsumexp for stability
             for i in 0..n {
@@ -52,10 +69,11 @@ impl SinkhornAlgorithm {
                     }
                 }
                 if max_val.is_finite() {
-                    let lse: f64 = max_val + (0..m)
-                        .map(|j| ((g[j] - cost.costs.get(i, j)) / eps - max_val).exp())
-                        .sum::<f64>()
-                        .ln();
+                    let lse: f64 = max_val
+                        + (0..m)
+                            .map(|j| ((g[j] - cost.costs.get(i, j)) / eps - max_val).exp())
+                            .sum::<f64>()
+                            .ln();
                     f[i] = -eps * lse + eps * mu.weights[i].ln();
                 }
             }
@@ -70,10 +88,11 @@ impl SinkhornAlgorithm {
                     }
                 }
                 if max_val.is_finite() {
-                    let lse: f64 = max_val + (0..n)
-                        .map(|i| ((f[i] - cost.costs.get(i, j)) / eps - max_val).exp())
-                        .sum::<f64>()
-                        .ln();
+                    let lse: f64 = max_val
+                        + (0..n)
+                            .map(|i| ((f[i] - cost.costs.get(i, j)) / eps - max_val).exp())
+                            .sum::<f64>()
+                            .ln();
                     g[j] = -eps * lse + eps * nu.weights[j].ln();
                 }
             }
@@ -99,32 +118,28 @@ impl SinkhornAlgorithm {
             }
 
             // Record dual variable norm for convergence history
-            let dual_norm: f64 = f.iter().map(|x| x * x).sum::<f64>().sqrt();
-            self.convergence_history.push(dual_norm);
+            self.convergence_history.push(max_err);
 
-            if max_err < self.tolerance {
-                let total = cost.total_cost(&TransportPlan::new(
-                    mu.clone(),
-                    nu.clone(),
-                    plan.clone(),
-                ));
-                return (TransportPlan::new(mu.clone(), nu.clone(), plan), total);
-            }
-
-            if iter == self.max_iterations - 1 {
-                let total = cost.total_cost(&TransportPlan::new(
-                    mu.clone(),
-                    nu.clone(),
-                    plan.clone(),
-                ));
-                return (TransportPlan::new(mu.clone(), nu.clone(), plan), total);
+            at_this_eps += 1;
+            if eps > self.regularization {
+                if max_err <= self.tolerance.max(1e-4) || at_this_eps >= 100 {
+                    eps = (eps / 2.0).max(self.regularization);
+                    at_this_eps = 0;
+                }
+            } else if max_err <= self.tolerance {
+                let plan = TransportPlan::new(mu.clone(), nu.clone(), plan);
+                let total = cost.total_cost(&plan);
+                return Ok((plan, total));
             }
         }
 
-        let plan = DenseMatrix::zeros(n, m);
-        (TransportPlan::new(mu.clone(), nu.clone(), plan), 0.0)
+        Err(format!(
+            "Sinkhorn did not converge: marginal error {:e}",
+            self.convergence_history.last().copied().unwrap_or(f64::NAN)
+        ))
     }
 
+    /// Largest marginal error after each iteration of the last run.
     pub fn convergence_history(&self) -> Vec<f64> {
         self.convergence_history.clone()
     }

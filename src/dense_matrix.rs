@@ -2,83 +2,105 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Dense row-major matrix.
+/// Most entries `zeros` and `identity` allocate.
+pub const MAX_ENTRIES: usize = 16_000_000;
+
+/// A row-major dense matrix of f64 values. Reading outside it gives NaN.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DenseMatrix {
-    rows: usize,
-    cols: usize,
     data: Vec<Vec<f64>>,
 }
 
 impl DenseMatrix {
     pub fn new(data: Vec<Vec<f64>>) -> Self {
-        let rows = data.len();
-        let cols = if rows > 0 { data[0].len() } else { 0 };
-        Self { rows, cols, data }
+        Self { data }
     }
 
+    /// An empty matrix if more than [`MAX_ENTRIES`] are asked for.
     pub fn zeros(rows: usize, cols: usize) -> Self {
+        if rows == 0 || rows.saturating_mul(cols.max(1)) > MAX_ENTRIES {
+            return Self { data: Vec::new() };
+        }
         Self {
-            rows,
-            cols,
             data: vec![vec![0.0; cols]; rows],
         }
     }
 
     pub fn identity(n: usize) -> Self {
         let mut m = Self::zeros(n, n);
-        for i in 0..n {
-            m.data[i][i] = 1.0;
+        for (i, row) in m.data.iter_mut().enumerate() {
+            row[i] = 1.0;
         }
         m
     }
 
     pub fn rows(&self) -> usize {
-        self.rows
+        self.data.len()
+    }
+    pub fn cols(&self) -> usize {
+        self.data.first().map_or(0, Vec::len)
     }
 
-    pub fn cols(&self) -> usize {
-        self.cols
+    /// Does every row have `cols()` entries?
+    pub fn is_rectangular(&self) -> bool {
+        self.data.iter().all(|r| r.len() == self.cols())
     }
 
     pub fn get(&self, i: usize, j: usize) -> f64 {
-        self.data[i][j]
+        self.data
+            .get(i)
+            .and_then(|r| r.get(j))
+            .copied()
+            .unwrap_or(f64::NAN)
     }
 
-    pub fn set(&mut self, i: usize, j: usize, v: f64) {
-        self.data[i][j] = v;
+    /// `false` if `(i, j)` is outside the matrix.
+    pub fn set(&mut self, i: usize, j: usize, v: f64) -> bool {
+        match self.data.get_mut(i).and_then(|r| r.get_mut(j)) {
+            Some(x) => {
+                *x = v;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn row_sum(&self, i: usize) -> f64 {
-        self.data[i].iter().sum()
+        self.data.get(i).map_or(f64::NAN, |r| r.iter().sum())
     }
 
     pub fn col_sum(&self, j: usize) -> f64 {
-        (0..self.rows).map(|i| self.data[i][j]).sum()
+        (0..self.rows()).map(|i| self.get(i, j)).sum()
     }
 
     pub fn row(&self, i: usize) -> &[f64] {
-        &self.data[i]
+        self.data.get(i).map_or(&[], Vec::as_slice)
     }
 
-    pub fn multiply(&self, other: &DenseMatrix) -> DenseMatrix {
-        let mut result = Self::zeros(self.rows, other.cols);
-        for i in 0..self.rows {
-            for j in 0..other.cols {
-                let mut s = 0.0;
-                for k in 0..self.cols {
-                    s += self.data[i][k] * other.data[k][j];
-                }
-                result.data[i][j] = s;
+    /// `None` if the sizes do not fit.
+    pub fn multiply(&self, other: &DenseMatrix) -> Option<DenseMatrix> {
+        if self.cols() != other.rows() || !self.is_rectangular() || !other.is_rectangular() {
+            return None;
+        }
+        let mut result = Self::zeros(self.rows(), other.cols());
+        if result.rows() != self.rows() {
+            return None;
+        }
+        for (i, row) in result.data.iter_mut().enumerate() {
+            for (j, x) in row.iter_mut().enumerate() {
+                *x = (0..self.cols())
+                    .map(|k| self.data[i][k] * other.data[k][j])
+                    .sum();
             }
         }
-        result
+        Some(result)
     }
 
     pub fn transpose(&self) -> DenseMatrix {
-        let mut result = Self::zeros(self.cols, self.rows);
-        for i in 0..self.rows {
-            for j in 0..self.cols {
-                result.data[j][i] = self.data[i][j];
+        let mut result = Self::zeros(self.cols(), self.rows());
+        for (i, row) in result.data.iter_mut().enumerate() {
+            for (j, x) in row.iter_mut().enumerate() {
+                *x = self.get(j, i);
             }
         }
         result

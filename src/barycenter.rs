@@ -1,68 +1,100 @@
+//! W2 barycenters on the line: the weighted average of quantile functions.
+
 use crate::{DiscreteMeasure, WassersteinDistance};
 
-/// Wasserstein barycenter — the Fréchet mean in Wasserstein space.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WassersteinBarycenter;
 
+/// Most support points of a computed barycenter.
+pub const MAX_SUPPORT: usize = 100_000;
+
 impl WassersteinBarycenter {
-    /// Compute barycenter via fixed-point iteration on quantile functions.
-    /// The barycenter's quantile function is the weighted average of input quantiles.
+    /// The barycenter sampled at `n_support` equally weighted quantiles. An
+    /// approximation that improves with `n_support`.
     pub fn compute(
         measures: &[DiscreteMeasure],
         weights: &[f64],
         n_support: usize,
-        _iterations: usize,
-    ) -> DiscreteMeasure {
-        assert_eq!(measures.len(), weights.len());
-        assert!(weights.iter().all(|w| *w >= 0.0));
-        let w_sum: f64 = weights.iter().sum();
-        let norm_weights: Vec<f64> = weights.iter().map(|w| w / w_sum).collect();
-
-        // Uniform grid on [0, 1] for quantile evaluation
-        let grid: Vec<f64> = (0..n_support)
-            .map(|k| (k as f64 + 0.5) / n_support as f64)
+    ) -> Result<DiscreteMeasure, String> {
+        let shares = shares(measures, weights)?;
+        if n_support == 0 || n_support > MAX_SUPPORT {
+            return Err(format!("n_support must be 1 to {MAX_SUPPORT}"));
+        }
+        if measures.iter().map(|m| m.n()).sum::<usize>() > 10_000 {
+            return Err("at most 10000 points in all".into());
+        }
+        let support = (0..n_support)
+            .map(|k| average(measures, &shares, (k as f64 + 0.5) / n_support as f64))
             .collect();
-
-        // Barycenter quantile = weighted average of quantiles
-        let support: Vec<f64> = grid
-            .iter()
-            .map(|&t| {
-                measures
-                    .iter()
-                    .zip(norm_weights.iter())
-                    .map(|(m, w)| w * m.quantile(t))
-                    .sum()
-            })
-            .collect();
-
-        let weight = 1.0 / n_support as f64;
-        DiscreteMeasure::new(support, vec![weight; n_support])
+        Ok(DiscreteMeasure::new(
+            support,
+            vec![1.0 / n_support as f64; n_support],
+        ))
     }
 
-    /// Check if a candidate is approximately a barycenter.
+    /// Is the candidate's weighted sum of squared W2 distances within
+    /// `tolerance` of the smallest possible?
     pub fn is_barycenter(
         candidate: &DiscreteMeasure,
         measures: &[DiscreteMeasure],
         weights: &[f64],
         tolerance: f64,
     ) -> bool {
-        let w_sum: f64 = weights.iter().sum();
-        let norm_weights: Vec<f64> = weights.iter().map(|w| w / w_sum).collect();
-
-        let weighted_dist: f64 = measures
-            .iter()
-            .zip(norm_weights.iter())
-            .map(|(m, w)| w * WassersteinDistance::w2(candidate, m).powi(2))
-            .sum();
-
-        // Compare with a fresh computation
-        let fresh = Self::compute(measures, weights, candidate.n(), 1);
-        let fresh_dist: f64 = measures
-            .iter()
-            .zip(norm_weights.iter())
-            .map(|(m, w)| w * WassersteinDistance::w2(&fresh, m).powi(2))
-            .sum();
-
-        (weighted_dist - fresh_dist).abs() < tolerance
+        let Ok(shares) = shares(measures, weights) else {
+            return false;
+        };
+        if measures.iter().map(|m| m.n()).sum::<usize>() > 10_000 {
+            return false;
+        }
+        // The exact barycenter jumps only where some cumulative weight does.
+        let mut breaks = vec![0.0, 1.0];
+        for m in measures {
+            let mut total = 0.0;
+            for i in m.order() {
+                total += m.weights[i];
+                if total < 1.0 {
+                    breaks.push(total);
+                }
+            }
+        }
+        breaks.sort_by(f64::total_cmp);
+        let (support, mass): (Vec<f64>, Vec<f64>) = breaks
+            .windows(2)
+            .filter(|w| w[1] - w[0] > 1e-12)
+            .map(|w| (average(measures, &shares, (w[0] + w[1]) / 2.0), w[1] - w[0]))
+            .unzip();
+        let mut best = DiscreteMeasure::new(support, mass);
+        best.normalize();
+        let objective = |c: &DiscreteMeasure| -> f64 {
+            measures
+                .iter()
+                .zip(&shares)
+                .map(|(m, w)| w * WassersteinDistance::w2(c, m).powi(2))
+                .sum()
+        };
+        objective(candidate) - objective(&best) <= tolerance
     }
+}
+
+/// The weights scaled to sum to 1.
+fn shares(measures: &[DiscreteMeasure], weights: &[f64]) -> Result<Vec<f64>, String> {
+    let total: f64 = weights.iter().sum();
+    let fine = !measures.is_empty()
+        && measures.len() == weights.len()
+        && measures.iter().all(DiscreteMeasure::is_valid)
+        && weights.iter().all(|w| *w >= 0.0)
+        && total > 0.0
+        && total.is_finite();
+    if !fine {
+        return Err("need probability measures and one non-negative weight for each".into());
+    }
+    Ok(weights.iter().map(|w| w / total).collect())
+}
+
+fn average(measures: &[DiscreteMeasure], shares: &[f64], t: f64) -> f64 {
+    measures
+        .iter()
+        .zip(shares)
+        .map(|(m, w)| w * m.quantile(t))
+        .sum()
 }

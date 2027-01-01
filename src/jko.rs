@@ -1,65 +1,78 @@
+//! JKO steps restricted to shifting and rescaling a measure.
+
 use crate::{DiscreteMeasure, WassersteinDistance};
 
-/// Jordan-Kinderlehrer-Otto gradient flow in Wasserstein space.
-/// μ_{n+1} = argmin_ν {τ·F(ν) + W₂²(μₙ, ν)/2}
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct JKOFlow;
 
 impl JKOFlow {
-    /// Single JKO step.
-    /// For 1D measures, we approximate this by moving the measure toward
-    /// the minimizer of the functional.
+    /// Lower `tau * F(nu) + W2(current, nu)^2 / 2` over measures `nu` that are
+    /// `current` shifted and rescaled about its mean. A local search from
+    /// `current`; it is not the full JKO minimiser over all measures.
     pub fn step(
         current: &DiscreteMeasure,
         functional: &dyn Fn(&DiscreteMeasure) -> f64,
         tau: f64,
-        grid_size: usize,
-    ) -> DiscreteMeasure {
-        // Discretize: try shifting the measure along a grid and pick the best
+    ) -> Result<DiscreteMeasure, String> {
+        if !current.is_valid() || !(tau > 0.0 && tau.is_finite()) {
+            return Err("need a probability measure and a positive finite tau".into());
+        }
         let mean = current.mean();
-        let std = (current.variance().max(0.01)).sqrt();
-        let range = std * 3.0;
-
-        let mut best_measure = current.clone();
-        let mut best_val = f64::INFINITY;
-
-        for k in 0..grid_size {
-            let alpha = k as f64 / (grid_size - 1).max(1) as f64;
-            let shift = mean - range + 2.0 * range * alpha;
-            let spread = std * (0.5 + 1.5 * k as f64 / grid_size as f64);
-
-            let trial = DiscreteMeasure::new(
-                current.support.iter().map(|x| shift + (*x - mean) * (spread / std)).collect(),
-                current.weights.clone(),
-            );
-
-            let f_val = functional(&trial);
-            let w2_sq = WassersteinDistance::w2(current, &trial).powi(2);
-            let obj = tau * f_val + w2_sq / 2.0;
-
-            if obj < best_val {
-                best_val = obj;
-                best_measure = trial;
+        let trial = |shift: f64, scale: f64| {
+            let support = current
+                .support
+                .iter()
+                .map(|x| mean + shift + (x - mean) * scale)
+                .collect();
+            DiscreteMeasure::new(support, current.weights.clone())
+        };
+        let objective = |nu: &DiscreteMeasure| {
+            tau * functional(nu) + WassersteinDistance::w2(current, nu).powi(2) / 2.0
+        };
+        let mut best = current.clone();
+        let mut best_value = objective(current);
+        if !best_value.is_finite() {
+            return Err("the functional is not finite at the current measure".into());
+        }
+        let mut at = (0.0, 1.0);
+        let mut size = (current.variance().sqrt().max(1.0), 0.5);
+        for _ in 0..1000 {
+            let mut moved = false;
+            for (ds, dk) in [(size.0, 0.0), (-size.0, 0.0), (0.0, size.1), (0.0, -size.1)] {
+                let next = (at.0 + ds, at.1 + dk);
+                if next.1 < 0.0 {
+                    continue;
+                }
+                let nu = trial(next.0, next.1);
+                let value = objective(&nu);
+                if nu.is_valid() && value.is_finite() && value < best_value {
+                    (best, best_value, at, moved) = (nu, value, next, true);
+                }
+            }
+            if !moved {
+                size = (size.0 / 2.0, size.1 / 2.0);
+                if size.0 < 1e-9 && size.1 < 1e-9 {
+                    break;
+                }
             }
         }
-
-        best_measure
+        Ok(best)
     }
 
-    /// Run multiple JKO steps.
+    /// The initial measure and `steps` (at most 10000) further ones.
     pub fn run(
         initial: &DiscreteMeasure,
         functional: &dyn Fn(&DiscreteMeasure) -> f64,
         tau: f64,
         steps: usize,
-        grid_size: usize,
-    ) -> Vec<DiscreteMeasure> {
-        let mut trajectory = vec![initial.clone()];
-        let mut current = initial.clone();
-        for _ in 0..steps {
-            current = Self::step(&current, functional, tau, grid_size);
-            trajectory.push(current.clone());
+    ) -> Result<Vec<DiscreteMeasure>, String> {
+        if steps > 10_000 {
+            return Err("at most 10000 steps".into());
         }
-        trajectory
+        let mut trajectory = vec![initial.clone()];
+        for i in 0..steps {
+            trajectory.push(Self::step(&trajectory[i], functional, tau)?);
+        }
+        Ok(trajectory)
     }
 }
